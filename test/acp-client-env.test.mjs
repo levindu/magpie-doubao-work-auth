@@ -143,7 +143,7 @@ test('restart() 在从未启动时等价于直接启动', async () => {
   }
 })
 
-test('与 acp-profile 对接：子进程看到四个指向隔离根的变量', async () => {
+test('与 acp-profile 对接：子进程看到指向隔离根的那组变量', async () => {
   const cache = await mkdtemp(join(tmpdir(), 'acp-env-profile-'))
   const restoreEnv = setEnv({ DOUBAO_WORK_CACHE: cache })
   const uid = '9000000000000001'
@@ -153,12 +153,20 @@ test('与 acp-profile 对接：子进程看到四个指向隔离根的变量', a
     assert.equal(root, profileRootFor(uid))
     c = new AcpClient({ exe: fakeExe, args: fakeArgs, idleMs: 0, env, dataRoot: root })
     await c.ensureStarted()
-    const seen = c.agentInfo.env
-    assert.equal(seen.USERPROFILE, root)
-    assert.equal(seen.HOME, root)
-    assert.equal(seen.LOCALAPPDATA, join(root, 'AppData', 'Local'))
-    assert.equal(seen.APPDATA, join(root, 'AppData', 'Roaming'))
-    assert.notEqual(seen.USERPROFILE, process.env.USERPROFILE, '不能还是父进程的真实 profile')
+    const seen = normalized(c.agentInfo.env)
+    // 哪个变量决定 CLI 的数据根是按平台分的：Windows 认 USERPROFILE，
+    // macOS / Linux 认 HOME（Linux 再看 XDG_DATA_HOME）。三处推导必须一致。
+    if (process.platform === 'win32') {
+      assert.equal(seen.USERPROFILE, root)
+      assert.equal(seen.HOME, root)
+      assert.equal(seen.LOCALAPPDATA, join(root, 'AppData', 'Local'))
+      assert.equal(seen.APPDATA, join(root, 'AppData', 'Roaming'))
+      assert.notEqual(seen.USERPROFILE, process.env.USERPROFILE, '不能还是父进程的真实 profile')
+    } else {
+      assert.equal(seen.HOME, root)
+      assert.equal(seen.XDG_DATA_HOME, env.XDG_DATA_HOME)
+      assert.notEqual(seen.HOME, process.env.HOME, '不能还是父进程的真实 HOME')
+    }
   } finally {
     c?.stop()
     restoreEnv()

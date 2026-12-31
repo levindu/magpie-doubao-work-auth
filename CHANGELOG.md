@@ -2,6 +2,13 @@
 
 只记对使用者有影响的改动，内部重构不写。倒序排列。
 
+## 未发布
+
+- **Linux 上也能「从本机豆包 CLI 账号添加」了（#55）。** 登录方式的平台过滤以前拿「要不要钥匙（keyless）」当「靠不靠浏览器 / 客户端」用：Linux 上把所有 keyless 入口一刀切掉，CLI 账号那条也 keyless，就跟着没了——菜单里只剩「粘贴豆包 Cookie」。现在按每条入口真正依赖的东西判（浏览器登录依赖 CDP、客户端读取依赖 DPAPI），Linux 上留「粘贴 Cookie + 从本机 CLI 账号添加」。
+- **隔离数据根在 macOS / Linux 上用各自那套（CLI 账号相关）。** 以前不管什么平台都往 `<profile>/AppData/Local/doubao_cli/` 里恢复，而 macOS / Linux 的 CLI 按 `HOME`（Linux 再看 `XDG_DATA_HOME`）找数据根，恢复出来的登录态它根本看不见。现在 Linux 落到 `<profile>/.local/share/doubao_cli/`、macOS 落到 `<profile>/Library/Application Support/doubao_cli/`，环境变量也换成对应的 `HOME` / `XDG_*`。
+- **隔离根里补上 `aha_net`（网络栈状态）。** 只有登录态时，`doubao auth status` 说已登录，但 ACP 会话建出来 `availableModels` 是空的（模型菜单一条都没有，日志里 `aha_net_http_transport.cc: request failed, sdk_error=-100`）。`aha_net/ttnet` 里是 TNC/DNS 配置和 device_id，属机器级状态，现在从系统那份拷进隔离根（已有则不动）。Linux 上单账号实测：21 个 `acp-` 模型，`acp-` 对话能正常出字。
+- **修了两处只在 Windows 上成立的测试前提**（`workDirOf` 的 percent-encoded 路径、ACP 隔离环境断言），现在整套测试在 Linux 上也是绿的。
+
 ## 0.6.0-rc.3.1（2026-12-23）
 
 - **「从本机豆包 CLI 账号添加」点进去先检测装没装豆包 CLI。** 没装：给两个选项——「现在帮我安装」（走 npm 官方包 `@bytedance/doubao-cli`，后台装，装完提示 `doubao login`）或「打开安装说明」（浏览器打开 npm 页面）；装了：把本机已登录的 CLI 账号列成列表让你挑，不用再手填用户 ID。

@@ -150,7 +150,8 @@ test('getAcpClient：cliUid → env/dataRoot 指向隔离根，同一 key 只建
   const client = await _internal.getAcpClient(UID_A)
   assert.deepEqual(client.env, envForProfile(UID_A))
   assert.equal(client.dataRoot, profileRootFor(UID_A))
-  assert.equal(client.env.USERPROFILE, profileRootFor(UID_A))
+  // 决定数据根的变量按平台分：Windows 是 USERPROFILE，macOS / Linux 是 HOME。
+  assert.equal(client.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'], profileRootFor(UID_A))
   assert.equal(await _internal.getAcpClient(UID_A), client)
   assert.equal(_internal.acpClients.size, 1)
 })

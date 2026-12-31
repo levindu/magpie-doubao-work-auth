@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { AcpClient } from '../lib/acp.mjs'
 import {
   chatAcp, isAcpModel, acpModelId, rawModelId, lastUserText, workDirOf,
@@ -140,19 +141,26 @@ test('workDirInMessages：DSH 的 Current working directory 引号串能认出�
   assert.equal(workDirInMessages([{ role: 'user', content: '你好' }]), '')
 })
 
-test('workDirOf 解 percent-encoded 的路径（magpie 就是这么传的）', () => {
+test('workDirOf 解 percent-encoded 的路径（magpie 就是这么传的）', async () => {
   // magpie 的 internal/gateway/workdir.go：
   //   h.Set(provider.WorkDirHeader, url.PathEscape(dir))
   // 而 host.js 不解码，原样塞进插件的 Headers。
   // 不解码的话 existsSync 永远失败，会静默退回进程自己的工作目录，
   // 模型读的就不是用户的项目——这条 bug 就是这么来的。
-  const dir = tmpdir()
-  // 手工模拟 url.PathEscape 对 Windows 路径的结果
-  const encoded = dir.replace(/:/g, '%3A').replace(/\\/g, '%5C')
-  assert.notEqual(encoded, dir, '前提：测试路径里确实有需要编码的字符')
+  //
+  // 路径要真存在（workDirOf 会 existsSync），且得带必须转义的字符：Windows 的
+  // 临时路径自带反斜杠，Linux / macOS 没有，所以自己造一个带空格和中文的目录，
+  // 再用 encodeURIComponent 模拟 PathEscape。
+  const dir = await mkdtemp(join(tmpdir(), 'work dir-中文-'))
+  try {
+    const encoded = encodeURIComponent(dir)
+    assert.notEqual(encoded, dir, '前提：测试路径里确实有需要编码的字符')
 
-  const req = new Request('https://x/y', { headers: { 'x-magpie-work-dir': encoded } })
-  assert.equal(workDirOf(req, '/fallback'), dir, '应该解码回原路径')
+    const req = new Request('https://x/y', { headers: { 'x-magpie-work-dir': encoded } })
+    assert.equal(workDirOf(req, '/fallback'), dir, '应该解码回原路径')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('workDirOf 对没有编码的路径也能用（不是所有客户端都编码）', () => {

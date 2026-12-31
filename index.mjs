@@ -40,6 +40,25 @@ import {
 
 export const PROVIDER = 'doubao'
 
+/**
+ * 登录入口能不能在这台机器上显示：按每条入口声明的依赖判，不按「要不要钥匙」判。
+ *
+ * 依赖是两样只在部分平台存在的东西：
+ *   browser —— lib/cdp.mjs 按 Chrome / Edge / WebView2 的安装路径找浏览器，只有 Windows / macOS
+ *   desktop —— lib/desktop.mjs 用 Windows DPAPI 解客户端库存，只有 Windows
+ * 其余入口（粘贴 Cookie、从本机 CLI 账号添加）读的都是普通文件，三平台同构。
+ *
+ * 单独提出来是为了能被测试直接喂平台名，不必把整份 index.mjs 在别的平台上跑一遍
+ * （以前测试里复刻了一份同样的判断，两边容易改跑偏）。
+ */
+function visibleOn(platform) {
+  return (method) => {
+    if (platform === 'linux') return !method.browser && !method.desktop
+    if (platform !== 'win32') return !method.desktop
+    return true
+  }
+}
+
 // ---------------------------------------------------------------- ACP（本地 CLI）
 // 网页反代那条路的模型跑在服务端沙箱里，读不到本机文件（issue #21/#28/#29）。
 // 装上豆包 CLI 之后，可以另开一条走 ACP 的路：会话接受 cwd，工具在本机执行。
@@ -454,6 +473,9 @@ export default async function DoubaoPodPlugin(input = {}) {
         {
           type: 'api',
           keyless: true,
+          // 这个入口依赖 lib/cdp.mjs 按 Chrome / Edge / WebView2 的安装路径找浏览器，
+          // 那些路径只覆盖 Windows 和 macOS，Linux 上点进去必然失败。
+          browser: true,
           label: '用浏览器登录豆包（自动抓取）',
           placeholder: '插件开一个窗口，你登录后自动完成',
 
@@ -707,15 +729,17 @@ export default async function DoubaoPodPlugin(input = {}) {
         },
       // 哪条入口在这台机器上能用，就在列表里留哪条，剩下的直接不显示，
       // 免得点进去才发现不行。
-      //   Linux   —— 浏览器（CDP）和客户端（DPAPI）都走不通，只留粘贴 Cookie
+      //   Linux   —— 浏览器（CDP 的 Chrome 路径）和客户端（DPAPI）都走不通，不留这两条；
+      //              粘贴 Cookie 和「从本机豆包 CLI 账号添加」都留（后者读的是 CLI 自己的
+      //              登录目录，各平台同构，隔离数据根见 lib/acp-profile.mjs）
       //   macOS   —— 浏览器那条能用（lib/cdp.mjs 跨平台），客户端那条不行
       //              （lib/desktop.mjs 的 DPAPI 是 Windows 专有，见 dpapi.mjs）
       //   Windows —— 全都可用
-      ].filter((method) => {
-        if (process.platform === 'linux') return !method.keyless
-        if (process.platform !== 'win32') return !method.desktop
-        return true
-      }),
+      //
+      // 以前这里按 keyless 判 Linux（`return !method.keyless`），是拿「要不要钥匙」当
+      // 「靠不靠浏览器/客户端」用。CLI 账号那条也是 keyless，就跟着被吞掉了，
+      // Linux 菜单里只剩粘贴 Cookie（#55）。
+      ].filter(visibleOn(process.platform)),
 
       async loader(getAuth) {
         return {
@@ -875,6 +899,7 @@ export const _internal = {
   removeAccount,
   // 路由纯函数与按账号的 ACP 状态（测试用；不改默认导出的插件形状）。
   resolveCliUid,
+  visibleOn,
   getAcpClient,
   acpModels,
   acpClients,
